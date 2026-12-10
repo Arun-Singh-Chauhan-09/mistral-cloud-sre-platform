@@ -188,13 +188,13 @@ resource "aws_instance" "control_plane" {
   }
 
   user_data = templatefile("${path.module}/templates/control-plane.sh.tftpl", {
-    common             = templatefile("${path.module}/templates/common.sh.tftpl", { k8s_minor = var.kubernetes_minor_version })
-    cluster_name       = var.cluster_name
-    api_endpoint       = aws_lb.apiserver.dns_name
-    pod_cidr           = var.pod_cidr
-    service_cidr       = var.service_cidr
-    join_param         = local.join_param
-    region             = data.aws_region.current.region
+    common              = templatefile("${path.module}/templates/common.sh.tftpl", { k8s_minor = var.kubernetes_minor_version })
+    cluster_name        = var.cluster_name
+    api_endpoint        = aws_lb.apiserver.dns_name
+    pod_cidr            = var.pod_cidr
+    service_cidr        = var.service_cidr
+    join_param          = local.join_param
+    region              = data.aws_region.current.region
     cilium_version      = var.cilium_version
     gateway_api_version = var.gateway_api_version
     kubernetes_version  = var.kubernetes_version
