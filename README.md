@@ -78,6 +78,13 @@ Each drill has a hypothesis, the signals to watch, the config that was wrong in 
 | [03](drills/03-disk-full-logs/README.md) | Log flood fills the disk | `predict_linear` warns before `DiskPressure`; Loki retention + ingestion limits |
 | [04](drills/04-rate-limit-storm/README.md) | Noisy neighbour, 10x its quota | Token buckets isolate tenants; the steady tenant keeps its SLO; no page, just a ticket |
 
+## Found by the pipeline
+
+Not every break was planned:
+
+- **48 fixable HIGH CVEs in the base image.** The first gateway image used `distroless/python3-debian12`. Trivy failed the build: glibc, expat, krb5 and libpython3.11 were behind Debian's security updates. The image is now `python:3.12-slim` with OS patches applied at build time, pip removed from the runtime, non-root, read-only root filesystem. Trivy still blocks any fixable HIGH/CRITICAL. Lesson: "distroless" reduces attack surface but does not guarantee patches; scan results decide, not the image's reputation.
+- **PDBs without `unhealthyPodEvictionPolicy`.** kube-linter flagged it: with the default, a crash-looping pod counts against the budget and can block `kubectl drain` during node maintenance. Both PDBs now set `AlwaysAllow`.
+
 ## Run it locally
 
 Needs: Docker, kind, kubectl, helm (and k6 for load tests). About 8 GB free RAM.
@@ -107,7 +114,7 @@ It is **validated, linted and security-scanned in CI only** (`terraform validate
 ## Repository layout
 
 ```
-apps/gateway/            FastAPI gateway, tests, distroless Dockerfile
+apps/gateway/            FastAPI gateway, tests, hardened Dockerfile
 deploy/argocd/           root app + child Applications (sync waves)
 deploy/charts/gateway/   Helm chart (PDB, HPA, ServiceMonitor, CiliumNetworkPolicy, HTTPRoute)
 deploy/apps/             model-backend, namespaces + Gateway

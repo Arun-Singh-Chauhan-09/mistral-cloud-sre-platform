@@ -1,24 +1,34 @@
 # syntax=docker/dockerfile:1.7
-# Multi-stage build: dependencies are installed in a full image, then only the
-# virtualenv and app code are copied into a distroless runtime (no shell, no
-# package manager, runs as non-root uid 65532).
+#
+# Base image history: the first version used gcr.io/distroless/python3-debian12.
+# Trivy in CI failed the build with 48 fixable HIGH CVEs (glibc, expat, krb5,
+# libpython3.11): the distroless Python image lagged behind Debian security
+# updates. Now: python slim + OS patches applied at build time, pip removed
+# from the runtime, non-root user, read-only root filesystem (set in the chart).
+# Trivy still gates every build on fixable HIGH/CRITICAL findings.
 
-# Build stage Python must match the distroless runtime (Debian 12 = Python 3.11),
-# otherwise compiled wheels (uvloop, httptools) will not import at runtime.
-FROM python:3.11-slim AS build
+FROM python:3.12-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
 RUN python -m venv /venv
 COPY requirements.txt .
-RUN /venv/bin/pip install -r requirements.txt
+RUN /venv/bin/pip install -r requirements.txt \
+ && /venv/bin/pip uninstall -y pip
 COPY app ./app
 
-FROM gcr.io/distroless/python3-debian12:nonroot
+FROM python:3.12-slim
+# hadolint ignore=DL3005
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip \
+ && useradd --uid 65532 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /srv
 COPY --from=build /venv /venv
 COPY --from=build /src/app ./app
-ENV PYTHONPATH=/venv/lib/python3.11/site-packages \
-    PYTHONUNBUFFERED=1
+ENV PATH=/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 USER 65532:65532
 EXPOSE 8000
-ENTRYPOINT ["python3", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+ENTRYPOINT ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
