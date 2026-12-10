@@ -18,6 +18,7 @@ metadata:
   name: model-backend
 spec:
   maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/name: model-backend

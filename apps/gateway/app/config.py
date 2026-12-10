@@ -29,7 +29,7 @@ class Settings:
     tenants: dict[str, Tenant] = field(default_factory=dict)
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         # TENANTS_JSON comes from a Kubernetes Secret (Sealed Secret in git).
         # Format: {"<sha256-of-key>": {"name": "acme", "tpm": 20000, "rpm": 60}}
         raw = os.environ.get("TENANTS_JSON", "{}")

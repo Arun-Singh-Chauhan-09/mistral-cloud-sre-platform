@@ -28,6 +28,9 @@ metadata:
     {{- include "gateway.labels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  # Let node drains evict pods that are already unhealthy (e.g. CrashLoop),
+  # otherwise one broken pod can block a node upgrade forever.
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       {{- include "gateway.selector" . | nindent 6 }}

@@ -222,7 +222,7 @@ locals {
       min            = var.worker_count
       max            = var.worker_count + 2
       desired        = var.worker_count
-      on_demand_base = 1   # one guaranteed node, the rest on Spot
+      on_demand_base = 1 # one guaranteed node, the rest on Spot
       on_demand_pct  = 0
       labels         = "node.kubernetes.io/pool=cpu"
       taints         = ""

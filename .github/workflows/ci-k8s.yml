@@ -65,7 +65,8 @@ jobs:
             python3 -c "import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); yaml.safe_dump({'groups': d['spec']['groups']}, sys.stdout)" "$f" \
               > "/tmp/rules/$(basename "$f")"
           done
-          docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.5.0 check rules /rules/*.yaml
+          docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.5.0 \
+            check rules $(cd /tmp/rules && printf '/rules/%s ' *.yaml)
 
   shell:
     runs-on: ubuntu-latest

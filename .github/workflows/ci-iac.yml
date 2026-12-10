@@ -40,12 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy misconfiguration scan (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: config
-          scan-ref: infra/terraform
-          severity: HIGH,CRITICAL
-          exit-code: "1"
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src aquasec/trivy:0.58.1 \
+            config --severity HIGH,CRITICAL --exit-code 1 infra/terraform
       - name: Checkov (report only; findings reviewed in PRs)
         uses: bridgecrewio/checkov-action@v12
         with:
