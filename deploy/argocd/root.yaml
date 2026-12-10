@@ -1,0 +1,24 @@
+# App-of-apps root. Applied once by `make kind-up`; everything else is
+# reconciled from git. Child Applications use sync waves:
+#   -10 namespaces + Gateway   -5 kyverno, sealed-secrets   0 monitoring stack
+#     1 SLO rules/dashboards     2 kyverno policies          5 workloads
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform.git
+    targetRevision: main
+    path: deploy/argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

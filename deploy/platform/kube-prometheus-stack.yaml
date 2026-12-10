@@ -1,0 +1,93 @@
+# kube-prometheus-stack values (Prometheus Operator, Prometheus, Alertmanager,
+# Grafana, node-exporter, kube-state-metrics). Sized for a 3-node kind cluster.
+
+# kind/kubeadm control-plane components bind to localhost; scraping them only
+# produces "target down" noise in a lab. Re-enable on the AWS cluster after
+# setting --bind-address=0.0.0.0 in the kubeadm config.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false   # Cilium replaces kube-proxy
+
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 4GB
+    # Pick up ServiceMonitors / PrometheusRules from every namespace,
+    # not only those labelled for this Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+
+alertmanager:
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: ticket
+      group_by: [alertname, namespace, slo]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - receiver: "null"
+          matchers: [alertname = "Watchdog"]
+        - receiver: "null"
+          matchers: [alertname = "InfoInhibitor"]
+        - receiver: pager
+          matchers: [severity = "critical"]
+          repeat_interval: 1h
+        - receiver: ticket
+          matchers: [severity = "warning"]
+    # A paging burn-rate alert makes the slower ticket alert for the same SLO redundant.
+    inhibit_rules:
+      - source_matchers: [severity = "critical"]
+        target_matchers: [severity = "warning"]
+        equal: [slo]
+      - source_matchers: [alertname = "ModelBackendDown"]
+        target_matchers: [alertname =~ "SLO.*"]
+    # Receivers are intentionally empty in the lab: alerts are visible in the
+    # Alertmanager UI. In production, pager -> PagerDuty/Opsgenie and
+    # ticket -> Slack/Jira, with keys mounted from a SealedSecret.
+    receivers:
+      - name: "null"
+      - name: pager
+      - name: ticket
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+
+grafana:
+  defaultDashboardsTimezone: Europe/Berlin
+  # Lab only. In a shared environment: admin.existingSecret from a SealedSecret + SSO.
+  adminPassword: change-me-local-only
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki-gateway.monitoring.svc.cluster.local
+      access: proxy
+      jsonData:
+        derivedFields:
+          # Click a request_id in a log line to search all logs for that request.
+          - name: request_id
+            matcherRegex: '"request_id": "([a-f0-9-]+)"'
+            url: '{namespace="inference"} |= "$${__value.raw}"'
+            datasourceUid: loki

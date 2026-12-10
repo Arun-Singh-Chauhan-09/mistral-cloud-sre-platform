@@ -1,0 +1,18 @@
+# Local 3-node cluster that mirrors the AWS layout: 1 control plane, 2 workers,
+# no default CNI and no kube-proxy (Cilium replaces both, like on EC2).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: inference-sre
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+nodes:
+  - role: control-plane
+    # Cilium's Gateway API envoy listens on the host network port 8080;
+    # this exposes it as http://localhost:8080 on your machine.
+    extraPortMappings:
+      - containerPort: 8080
+        hostPort: 8080
+        protocol: TCP
+  - role: worker
+  - role: worker

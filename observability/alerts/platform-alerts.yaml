@@ -1,0 +1,74 @@
+# Cause-based alerts that complement the symptom-based SLO alerts.
+# Rule of thumb used here: page only on user-visible symptoms (SLO burn,
+# backend fully down); everything else is a warning that opens a ticket.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: inference-platform-alerts
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: inference-backend
+      rules:
+        - alert: ModelBackendDown
+          expr: max(gateway_backend_up) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: No gateway replica can reach the model backend
+            description: Every gateway readiness probe is failing to reach /health on the model backend. All inference traffic is failing.
+            runbook_url: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/blob/main/docs/runbooks/model-backend-down.md
+
+        - alert: ModelRolloutStuck
+          expr: |
+            kube_deployment_status_condition{namespace="inference", condition="Progressing", status="false"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Rollout of {{ $labels.deployment }} exceeded its progress deadline"
+            description: The new ReplicaSet never became Ready. Old pods are still serving if maxUnavailable is 0. Check the new pod's logs and events, then revert the commit in git.
+            runbook_url: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/blob/main/docs/runbooks/model-rollout-stuck.md
+
+        - alert: ModelBackendSaturated
+          # llama.cpp exposes queued requests; sustained queueing = add replicas/nodes.
+          expr: avg_over_time(llamacpp:requests_deferred[10m]) > 2
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Model backend is queueing requests
+            description: "Requests are waiting for a free slot (avg {{ $value }} deferred over 10m). TTFT will rise; plan capacity before the latency SLO burns."
+            runbook_url: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/blob/main/docs/runbooks/model-backend-saturated.md
+
+    - name: inference-tenants
+      rules:
+        - alert: TenantHeavilyRateLimited
+          expr: |
+            sum by (tenant) (rate(gateway_rate_limited_total[10m]))
+              / sum by (tenant) (rate(gateway_requests_total[10m])) > 0.5
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Tenant {{ $labels.tenant }} gets 429 on more than half of its requests"
+            description: Not an outage (429 is excluded from the SLO), but a customer is hitting quota hard. Customer success may want to talk about a higher tier.
+            runbook_url: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/blob/main/docs/runbooks/tenant-rate-limited.md
+
+    - name: nodes
+      rules:
+        - alert: NodeDiskWillFillIn6Hours
+          # Linear prediction, not a static threshold: catches log floods early (drill 03).
+          expr: |
+            predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}[1h], 6 * 3600) < 0
+            and
+            node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"} / node_filesystem_size_bytes < 0.4
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Root disk on {{ $labels.instance }} will be full within 6h at the current rate"
+            description: Find what is writing (container logs, Loki chunks, model cache). Kubelet will start evicting pods at DiskPressure.
+            runbook_url: https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/blob/main/docs/runbooks/node-disk-filling.md

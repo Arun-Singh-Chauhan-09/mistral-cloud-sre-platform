@@ -1,0 +1,75 @@
+name: ci-k8s
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/**", "observability/**", "policies/**", "scripts/**", "drills/**", ".github/workflows/ci-k8s.yml"]
+  pull_request:
+    paths: ["deploy/**", "observability/**", "policies/**", "scripts/**", "drills/**", ".github/workflows/ci-k8s.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render manifests
+        run: |
+          mkdir -p rendered
+          helm lint deploy/charts/gateway -f deploy/charts/gateway/values.yaml
+          helm template gateway deploy/charts/gateway -n inference > rendered/gateway.yaml
+          helm template gateway deploy/charts/gateway -n inference -f deploy/charts/gateway/values-kind.yaml > rendered/gateway-kind.yaml
+          kubectl kustomize deploy/apps/model-backend > rendered/model-backend.yaml
+          kubectl kustomize deploy/apps/namespaces > rendered/namespaces.yaml
+          kubectl kustomize observability > rendered/observability.yaml
+
+      - name: kubeconform (schema validation, CRDs from the datree catalog)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            rendered/
+
+      - name: kube-linter
+        uses: stackrox/kube-linter-action@v1
+        with:
+          directory: rendered
+          config: .kube-linter.yaml
+
+  policies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: kyverno/action-install-cli@v0.2.0
+      - name: kyverno test
+        run: kyverno test policies/kyverno/tests
+
+  alerting-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml==6.0.2
+      - name: SLO rules match their generator
+        run: make slo-check
+      - name: promtool check rules
+        run: |
+          mkdir -p /tmp/rules
+          for f in observability/slo/*.yaml observability/alerts/*.yaml; do
+            python3 -c "import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); yaml.safe_dump({'groups': d['spec']['groups']}, sys.stdout)" "$f" \
+              > "/tmp/rules/$(basename "$f")"
+          done
+          docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.5.0 check rules /rules/*.yaml
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck scripts/*.sh drills/*/run.sh

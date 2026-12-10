@@ -1,0 +1,113 @@
+{
+  "uid": "inference-slo",
+  "title": "Inference API - SLOs and golden signals",
+  "tags": ["inference", "slo"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "tenant",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(gateway_requests_total, tenant)",
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Availability (3d)",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "1 - slo:sli_error:ratio_rate3d{slo=\"availability\"}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 3,
+        "thresholds": { "mode": "absolute", "steps": [
+          { "color": "red", "value": null }, { "color": "green", "value": 0.995 } ] } } }
+    },
+    {
+      "id": 2, "type": "stat", "title": "TTFT < 2s (3d)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "1 - slo:sli_error:ratio_rate3d{slo=\"latency\"}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2,
+        "thresholds": { "mode": "absolute", "steps": [
+          { "color": "red", "value": null }, { "color": "green", "value": 0.95 } ] } } }
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Error budget burn rate (1h) - page above 14.4",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{
+        "expr": "slo:sli_error:ratio_rate1h / on(slo) group_left slo:error_budget:ratio",
+        "legendFormat": "{{slo}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "x",
+        "custom": { "thresholdsStyle": { "mode": "line" } },
+        "thresholds": { "mode": "absolute", "steps": [
+          { "color": "green", "value": null }, { "color": "orange", "value": 6 }, { "color": "red", "value": 14.4 } ] } } }
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Requests/s by status code",
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{
+        "expr": "sum by (code) (rate(gateway_requests_total{tenant=~\"$tenant\"}[1m]))",
+        "legendFormat": "{{code}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Time to first token (p50 / p95 / p99)",
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(gateway_time_to_first_token_seconds_bucket[5m])))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(gateway_time_to_first_token_seconds_bucket[5m])))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum by (le) (rate(gateway_time_to_first_token_seconds_bucket[5m])))", "legendFormat": "p99", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s",
+        "custom": { "thresholdsStyle": { "mode": "line" } },
+        "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 2 } ] } } }
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Tokens/s by tenant (billing signal)",
+      "gridPos": { "x": 0, "y": 13, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{
+        "expr": "sum by (tenant) (rate(gateway_tokens_total{tenant=~\"$tenant\"}[5m]))",
+        "legendFormat": "{{tenant}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "429 rate-limited/s by tenant",
+      "gridPos": { "x": 12, "y": 13, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{
+        "expr": "sum by (tenant) (rate(gateway_rate_limited_total{tenant=~\"$tenant\"}[1m]))",
+        "legendFormat": "{{tenant}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Saturation: gateway in-flight vs backend queue",
+      "gridPos": { "x": 0, "y": 21, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(gateway_in_flight_requests)", "legendFormat": "gateway in-flight", "refId": "A" },
+        { "expr": "sum(llamacpp:requests_processing)", "legendFormat": "backend processing", "refId": "B" },
+        { "expr": "sum(llamacpp:requests_deferred)", "legendFormat": "backend queued", "refId": "C" }
+      ]
+    },
+    {
+      "id": 9, "type": "logs", "title": "Gateway errors (Loki)",
+      "gridPos": { "x": 12, "y": 21, "w": 12, "h": 8 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [{
+        "expr": "{namespace=\"inference\", app=\"gateway\"} | json | code >= 500 or msg = \"backend unreachable\"",
+        "refId": "A" }],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: inference-workload-baseline
+policies:
+  - ../workload-baseline.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: inference-workload-baseline
+    rule: disallow-latest-tag
+    resources: [good-pod]
+    kind: Pod
+    result: pass
+  - policy: inference-workload-baseline
+    rule: disallow-latest-tag
+    resources: [latest-tag-pod]
+    kind: Pod
+    result: fail
+  - policy: inference-workload-baseline
+    rule: require-memory-limit-and-cpu-request
+    resources: [good-pod]
+    kind: Pod
+    result: pass
+  - policy: inference-workload-baseline
+    rule: require-memory-limit-and-cpu-request
+    resources: [no-limits-pod]
+    kind: Pod
+    result: fail
+  - policy: inference-workload-baseline
+    rule: require-readiness-probe
+    resources: [good-pod]
+    kind: Pod
+    result: pass
+  - policy: inference-workload-baseline
+    rule: require-readiness-probe
+    resources: [no-limits-pod]
+    kind: Pod
+    result: fail
+  - policy: inference-workload-baseline
+    rule: require-non-root-and-no-escalation
+    resources: [good-pod]
+    kind: Pod
+    result: pass
+  - policy: inference-workload-baseline
+    rule: require-non-root-and-no-escalation
+    resources: [root-pod]
+    kind: Pod
+    result: fail

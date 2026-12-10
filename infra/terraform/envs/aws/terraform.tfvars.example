@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) before a real plan/apply.
+region             = "eu-central-1"
+cluster_name       = "inference-sre"
+worker_count       = 2
+gpu_worker_count   = 0
+monthly_budget_eur = 60
+budget_alert_email = "you@example.com"

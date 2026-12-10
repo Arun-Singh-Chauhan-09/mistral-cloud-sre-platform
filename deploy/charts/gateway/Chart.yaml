@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gateway
+description: Inference gateway (auth, per-tenant rate limits, SLI metrics) in front of the model backend
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

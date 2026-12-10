@@ -1,0 +1,43 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/arun-singh-chauhan-09/mistral-cloud-sre-platform/gateway
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+backendUrl: http://model-backend.inference.svc.cluster.local:8080
+requestTimeoutSeconds: 120
+
+# Secret with key TENANTS_JSON. Never committed in plain text:
+#  - kind:  created by `make seed-tenants`
+#  - cloud: committed as a SealedSecret (deploy/apps/sealed-secrets)
+tenantsSecretName: gateway-tenants
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi   # no CPU limit on purpose: avoids CFS throttling on latency-sensitive code
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+
+networkPolicy:
+  enabled: true
+
+gateway:
+  # Cilium Gateway API route; set enabled=false if no Gateway is installed.
+  enabled: true
+  parentName: public
+  parentNamespace: inference

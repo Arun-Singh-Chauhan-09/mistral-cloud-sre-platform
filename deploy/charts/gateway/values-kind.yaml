@@ -1,0 +1,9 @@
+# kind overrides: image is built locally and loaded with `kind load docker-image`.
+image:
+  repository: gateway
+  tag: dev
+  pullPolicy: Never
+
+autoscaling:
+  enabled: false
+replicaCount: 2

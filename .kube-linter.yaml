@@ -1,0 +1,9 @@
+checks:
+  addAllBuiltIn: false
+  exclude:
+    # No CPU limits on purpose: CFS throttling hurts tail latency of
+    # latency-sensitive services. CPU requests are set and enforced by Kyverno.
+    - unset-cpu-requirements
+    # Spread is done with topologySpreadConstraints (more flexible than
+    # podAntiAffinity, and does not block scheduling when a node is lost).
+    - no-anti-affinity

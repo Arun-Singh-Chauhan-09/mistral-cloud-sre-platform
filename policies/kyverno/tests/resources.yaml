@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-pod
+  namespace: inference
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/example/app:1.2.3
+      securityContext:
+        allowPrivilegeEscalation: false
+      readinessProbe:
+        httpGet: { path: /readyz, port: 8000 }
+        periodSeconds: 5
+      resources:
+        requests: { cpu: 100m, memory: 128Mi }
+        limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag-pod
+  namespace: inference
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/example/app:latest
+      securityContext:
+        allowPrivilegeEscalation: false
+      readinessProbe:
+        httpGet: { path: /readyz, port: 8000 }
+        periodSeconds: 5
+      resources:
+        requests: { cpu: 100m, memory: 128Mi }
+        limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-limits-pod
+  namespace: inference
+spec:
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: app
+      image: ghcr.io/example/app:1.2.3
+      securityContext:
+        allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: root-pod
+  namespace: inference
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/example/app:1.2.3
+      readinessProbe:
+        httpGet: { path: /readyz, port: 8000 }
+        periodSeconds: 5
+      resources:
+        requests: { cpu: 100m, memory: 128Mi }
+        limits: { memory: 256Mi }

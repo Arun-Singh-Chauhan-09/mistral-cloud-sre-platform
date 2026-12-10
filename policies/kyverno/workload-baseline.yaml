@@ -1,0 +1,114 @@
+# Admission policies for the inference namespace. They encode the findings from
+# my MEng thesis on LLM-generated Kubernetes manifests: the most common defects
+# were missing resource limits, missing probes, mutable image tags and
+# containers running as root. Enforced at admission so a bad manifest never
+# reaches a node, and tested in CI with `kyverno test`.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: inference-workload-baseline
+  annotations:
+    policies.kyverno.io/title: Inference workload baseline
+    policies.kyverno.io/severity: high
+spec:
+  background: true
+  rules:
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [inference]
+      validate:
+        failureAction: Enforce
+        message: "Image tag ':latest' or no tag is not allowed; pin a version or digest."
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.image }}"
+                    operator: Equals
+                    value: "*:latest"
+                  - key: "{{ contains(element.image, ':') || contains(element.image, '@') }}"
+                    operator: Equals
+                    value: false
+
+    - name: require-memory-limit-and-cpu-request
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [inference]
+      validate:
+        failureAction: Enforce
+        message: "Every container needs resources.requests.cpu, requests.memory and limits.memory."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    memory: "?*"
+
+    - name: require-readiness-probe
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [inference]
+      validate:
+        failureAction: Enforce
+        message: "Every container needs a readinessProbe so broken pods never receive traffic."
+        pattern:
+          spec:
+            containers:
+              - readinessProbe:
+                  periodSeconds: ">0"
+
+    - name: require-non-root-and-no-escalation
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [inference]
+      validate:
+        failureAction: Enforce
+        message: "Pods must run as non-root and containers must set allowPrivilegeEscalation=false."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+---
+# Supply chain: images we build are signed keyless with cosign in CI
+# (.github/workflows/ci-app.yml). Audit for now so locally built kind images
+# still run; flip to Enforce on the cloud cluster.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-gateway-image-signature
+spec:
+  webhookTimeoutSeconds: 15
+  rules:
+    - name: verify-cosign-keyless
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [inference]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/arun-singh-chauhan-09/mistral-cloud-sre-platform/*"
+          failureAction: Audit
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: https://token.actions.githubusercontent.com
+                    subject: "https://github.com/Arun-Singh-Chauhan-09/mistral-cloud-sre-platform/.github/workflows/ci-app.yml@refs/heads/main"
+                    rekor:
+                      url: https://rekor.sigstore.dev

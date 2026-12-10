@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":pinDigestsDisabled"],
+  "schedule": ["before 6am on monday"],
+  "argocd": {
+    "fileMatch": ["^deploy/argocd/.+\\.yaml$"]
+  },
+  "packageRules": [
+    {
+      "description": "Group monitoring stack chart updates",
+      "matchPackageNames": ["kube-prometheus-stack", "loki", "alloy"],
+      "groupName": "monitoring stack"
+    },
+    {
+      "description": "Terraform providers: one PR, never automerge",
+      "matchManagers": ["terraform"],
+      "groupName": "terraform providers",
+      "automerge": false
+    }
+  ]
+}

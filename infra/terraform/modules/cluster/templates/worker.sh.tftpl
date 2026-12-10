@@ -1,0 +1,34 @@
+#!/bin/bash
+# Worker bootstrap: wait for the join command in SSM, then kubeadm join.
+set -euo pipefail
+exec > >(tee /var/log/k8s-bootstrap.log) 2>&1
+
+${common}
+
+# Labels/taints are set at registration time, so a GPU node is never
+# schedulable for CPU pods, not even for a few seconds.
+EXTRA_ARGS="--node-ip=$${NODE_IP} --node-labels=${labels}"
+%{ if taints != "" ~}
+EXTRA_ARGS="$${EXTRA_ARGS} --register-with-taints=${taints}"
+%{ endif ~}
+echo "KUBELET_EXTRA_ARGS=$${EXTRA_ARGS}" >/etc/default/kubelet
+
+for attempt in $(seq 1 60); do
+  JOIN=$(aws ssm get-parameter --region ${region} --name "${join_param}" \
+           --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+  if [ -n "$${JOIN}" ] && [ "$${JOIN}" != "None" ]; then
+    break
+  fi
+  echo "join command not published yet (attempt $${attempt}/60), retrying in 10s"
+  sleep 10
+done
+
+if [ -z "$${JOIN:-}" ]; then
+  echo "giving up: no join command after 10 minutes" >&2
+  exit 1
+fi
+
+# The join command contains the CA cert hash, so the worker verifies it is
+# talking to the real API server (no --discovery-token-unsafe-skip-ca-verification).
+eval "$${JOIN} --node-name $${NODE_NAME}"
+echo "joined cluster"

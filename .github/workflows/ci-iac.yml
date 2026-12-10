@@ -1,0 +1,73 @@
+name: ci-iac
+
+# Terraform is validated and security-scanned on every change but never
+# applied from CI (see docs/adr/001). A real apply would add a plan job with
+# OIDC to AWS (no static keys) and a manual approval environment.
+on:
+  push:
+    branches: [main]
+    paths: ["infra/terraform/**", ".github/workflows/ci-iac.yml"]
+  pull_request:
+    paths: ["infra/terraform/**", ".github/workflows/ci-iac.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.12"
+      - name: fmt
+        run: terraform fmt -check -recursive infra/terraform
+      - name: init + validate (no backend, no credentials)
+        working-directory: infra/terraform/envs/aws
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+      - name: tflint
+        working-directory: infra/terraform
+        run: |
+          tflint --init
+          tflint --recursive --config "$GITHUB_WORKSPACE/infra/terraform/.tflint.hcl"
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy misconfiguration scan (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Checkov (report only; findings reviewed in PRs)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/terraform
+          framework: terraform
+          quiet: true
+          soft_fail: true
+
+  cost:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    env:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: infracost/actions/setup@v3
+        if: env.INFRACOST_API_KEY != ''
+        with:
+          api-key: ${{ env.INFRACOST_API_KEY }}
+      - name: Monthly cost estimate
+        if: env.INFRACOST_API_KEY != ''
+        run: |
+          infracost breakdown --path infra/terraform/envs/aws \
+            --terraform-var budget_alert_email=ci@example.com \
+            --format table

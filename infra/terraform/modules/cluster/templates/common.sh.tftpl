@@ -1,0 +1,49 @@
+# --- common node setup (rendered into control-plane and worker user data) ---
+# Note: $${VAR} is Terraform's escape for a literal bash $${VAR}.
+
+export DEBIAN_FRONTEND=noninteractive
+swapoff -a
+sed -i '/ swap / s/^/#/' /etc/fstab
+
+cat >/etc/modules-load.d/k8s.conf <<'MODS'
+overlay
+br_netfilter
+MODS
+modprobe overlay
+modprobe br_netfilter
+
+cat >/etc/sysctl.d/90-k8s.conf <<'SYSCTL'
+net.bridge.bridge-nf-call-iptables  = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward                 = 1
+fs.inotify.max_user_instances       = 8192
+SYSCTL
+sysctl --system
+
+apt-get update
+apt-get install -y apt-transport-https ca-certificates curl gpg containerd jq
+snap install aws-cli --classic
+
+# containerd must use the systemd cgroup driver, like the kubelet.
+mkdir -p /etc/containerd
+containerd config default >/etc/containerd/config.toml
+sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+systemctl restart containerd
+systemctl enable containerd
+
+# Kubernetes packages from the community repo, pinned to one minor version.
+mkdir -p /etc/apt/keyrings
+curl -fsSL https://pkgs.k8s.io/core:/stable:/${k8s_minor}/deb/Release.key \
+  | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/${k8s_minor}/deb/ /" \
+  >/etc/apt/sources.list.d/kubernetes.list
+apt-get update
+apt-get install -y kubelet kubeadm kubectl
+apt-mark hold kubelet kubeadm kubectl   # upgrades are a deliberate runbook, never apt upgrade
+systemctl enable kubelet
+
+# IMDSv2 helpers
+IMDS_TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+imds() { curl -s -H "X-aws-ec2-metadata-token: $${IMDS_TOKEN}" "http://169.254.169.254/latest/meta-data/$1"; }
+NODE_IP=$(imds local-ipv4)
+NODE_NAME=$(imds local-hostname)
